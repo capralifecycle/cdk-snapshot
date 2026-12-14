@@ -118,6 +118,31 @@ describe("pipeline asset masking", () => {
       command("assembly-Pipeline", "abc123"),
       'cdk-assets --path "<assembly-Pipeline>" --verbose publish "<ASSET_ID>"',
     ],
+    [
+      "bare arguments",
+      "cdk-assets --path assembly-Pipeline/x.assets.json --verbose publish abc123:111111111111-eu-west-1-2d2574cc",
+      'cdk-assets --path "<assembly-Pipeline>" --verbose publish "111111111111-eu-west-1"',
+    ],
+    [
+      "single-quoted arguments",
+      "cdk-assets --path 'assembly-Pipeline/x y.assets.json' --verbose publish 'abc123:111111111111-eu-west-1-2d2574cc'",
+      'cdk-assets --path "<assembly-Pipeline>" --verbose publish "111111111111-eu-west-1"',
+    ],
+    [
+      "arguments quoted differently from each other",
+      String.raw`cdk-assets --path \"assembly-Pipeline/x.assets.json\" --verbose publish abc123:eu-west-1`,
+      'cdk-assets --path "<assembly-Pipeline>" --verbose publish "eu-west-1"',
+    ],
+    [
+      "a bare argument up to the shell punctuation after it",
+      "cdk-assets --path assembly-Pipeline/x.assets.json --verbose publish abc123:eu-west-1-2d2574cc; echo done",
+      'cdk-assets --path "<assembly-Pipeline>" --verbose publish "eu-west-1"; echo done',
+    ],
+    [
+      "nothing of a command whose manifest has no directory",
+      "cdk-assets --path x.assets.json --verbose publish abc123:eu-west-1",
+      "cdk-assets --path x.assets.json --verbose publish abc123:eu-west-1",
+    ],
     ["a command it does not recognise", "npm run build", "npm run build"],
   ]
 
@@ -146,7 +171,11 @@ describe("pipeline asset masking", () => {
   })
 
   test("masks every command in a single string", () => {
-    const input = `${command("assembly-A", "a:eu-west-1")} && ${command("assembly-B", "b:eu-north-1")}`
+    const input = [
+      command("assembly-A", "a:eu-west-1"),
+      "cdk-assets --path assembly-B/x.assets.json --verbose publish b:eu-north-1",
+      "cdk-assets --path 'assembly-C/x.assets.json' --verbose publish 'c:eu-central-1'",
+    ].join(" && ")
 
     const template = normalize(
       { Resources: { Step: { Commands: [input] } } },
@@ -155,7 +184,8 @@ describe("pipeline asset masking", () => {
 
     expect(template.Resources.Step.Commands[0]).toBe(
       'cdk-assets --path "<assembly-A>" --verbose publish "eu-west-1" && ' +
-        'cdk-assets --path "<assembly-B>" --verbose publish "eu-north-1"',
+        'cdk-assets --path "<assembly-B>" --verbose publish "eu-north-1" && ' +
+        'cdk-assets --path "<assembly-C>" --verbose publish "eu-central-1"',
     )
   })
 })

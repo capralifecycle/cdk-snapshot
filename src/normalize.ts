@@ -7,7 +7,9 @@ export type Template = Record<string, any>
 
 const currentVersionRegex = /^(.+CurrentVersion[0-9A-F]{8})[0-9a-f]{32}$/
 const pipelineCdkAssetsRegex =
-  /cdk-assets\s+--path\s+\\"([^\\/]+)\/.+?assets\.json\\"\s+--verbose\s+publish\s+\\"(.+?)\\"/g
+  /cdk-assets\s+--path\s+(\\".+?\\"|'[^']*'|[\w/:=@+.,%-]+)\s+--verbose\s+publish\s+(\\".+?\\"|'[^']*'|[\w/:=@+.,%-]+)/g
+const shellQuotesRegex = /^\\"(.*)\\"$|^'(.*)'$/
+const assetManifestPathRegex = /^([^\\/]+)\/.+?assets\.json$/
 const assetDestinationRegex = /:(.*?)(?:-[0-9a-f]{8})?$/
 const assetHashRegex = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g
 
@@ -117,21 +119,32 @@ function maskCurrentVersions(tree: unknown): void {
 }
 
 /**
- * `cdk-assets ... publish "<hash>:<account>-<region>-<suffix>"` — the hash and
- * the 8-hex suffix follow the asset's content, the account and region do not.
- * CDK versions before the suffix emit `<hash>:<account>-<region>`.
+ * `cdk-assets --path <manifest> --verbose publish <hash>:<account>-<region>-<suffix>`
+ * — the hash and the 8-hex suffix follow the asset's content, the account and
+ * region do not. CDK versions before the suffix emit `<hash>:<account>-<region>`.
+ *
+ * Older CDK versions double-quote both arguments; newer ones leave an argument
+ * bare when it holds only shell-safe characters and single-quote it otherwise.
+ * The masked command always uses double quotes, so a snapshot does not change
+ * with the CDK version that wrote it.
  */
 function maskPipelineAssets(tree: unknown): void {
   transformStrings(tree, (value) =>
     value.replace(
       pipelineCdkAssetsRegex,
-      (_match: string, assemblyDir: string, asset: string) => {
+      (match: string, pathArg: string, assetArg: string) => {
+        const assemblyDir = assetManifestPathRegex.exec(unquote(pathArg))?.[1]
+        if (!assemblyDir) return match
         const destination =
-          assetDestinationRegex.exec(asset)?.[1] || "<ASSET_ID>"
+          assetDestinationRegex.exec(unquote(assetArg))?.[1] || "<ASSET_ID>"
         return `cdk-assets --path "<${assemblyDir}>" --verbose publish "${destination}"`
       },
     ),
   )
+}
+
+function unquote(arg: string): string {
+  return arg.replace(shellQuotesRegex, "$1$2")
 }
 
 /** Rewrites every string in `tree`, object keys included, in place. */

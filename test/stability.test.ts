@@ -15,6 +15,7 @@ import {
   ShellStep,
 } from "aws-cdk-lib/pipelines"
 import { cdkTemplate } from "../src/bun.js"
+import type { Template } from "../src/normalize.js"
 import type { CdkTemplateOptions } from "../src/options.js"
 
 /**
@@ -140,4 +141,23 @@ describe("a change to asset content", () => {
 
     expect(changed).toEqual(original)
   })
+})
+
+/**
+ * Snapshots taken under any CDK version must agree, so the masked command has
+ * one fixed form whatever quoting the installed CDK writes.
+ */
+test("ignorePipelineAssets masks a synthesized publish command to the double-quoted form", () => {
+  const template = cdkTemplate(pipelineStack(assets.original), {
+    ignorePipelineAssets: true,
+  }) as Template
+  const buildSpecs = Object.values<Template>(template.Resources)
+    .map((resource) => resource.Properties?.Source?.BuildSpec)
+    .filter((spec) => typeof spec === "string" && spec.includes("cdk-assets"))
+
+  expect(buildSpecs).toEqual([
+    expect.stringContaining(
+      'cdk-assets --path "<assembly-Pipeline-App>" --verbose publish "112233445566-eu-west-1"',
+    ),
+  ])
 })
